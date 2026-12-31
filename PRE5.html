@@ -1,0 +1,2173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Predictive Maintenance · Machine Health Monitor</title>
+
+<!-- Chart.js (only external dependency) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+<style>
+  /* ============================== Design tokens ============================ */
+  :root{
+    color-scheme: dark;
+    --bg:#060910;
+    --panel:rgba(13,20,34,.72);
+    --panel-2:rgba(8,13,24,.62);
+    --line:rgba(148,163,184,.13);
+    --line-2:rgba(148,163,184,.26);
+    --text:#e8eef8;
+    --text-2:#9aa9bd;
+    --text-3:#63758c;
+    --accent:#38bdf8;
+    --ok:#10b981;
+    --warn:#f59e0b;
+    --crit:#f43f5e;
+    --mono:ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --r:14px;
+  }
+
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+
+  body{
+    margin:0; min-height:100vh;
+    background:var(--bg); color:var(--text);
+    font-family:ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size:14px; line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0}
+  body::before{background:radial-gradient(60% 45% at 50% -5%, rgba(56,189,248,.10), transparent 70%)}
+  body::after{background:radial-gradient(50% 40% at 105% 105%, rgba(129,140,248,.08), transparent 70%)}
+
+  /* ============================== Top bar ================================= */
+  .topbar{
+    position:sticky; top:0; z-index:30;
+    background:rgba(6,9,16,.82);
+    backdrop-filter:blur(16px);
+    border-bottom:1px solid var(--line);
+  }
+  .topbar-in{
+    max-width:1280px; margin:0 auto;
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    gap:12px; padding:11px 20px;
+  }
+  .brand{display:flex; align-items:center; gap:12px; min-width:0}
+  .brand-mark{
+    display:grid; place-items:center; width:38px; height:38px; flex:0 0 auto;
+    border-radius:11px; color:var(--accent);
+    background:linear-gradient(160deg, rgba(56,189,248,.24), rgba(56,189,248,.04));
+    box-shadow:inset 0 0 0 1px rgba(56,189,248,.34), 0 10px 24px -16px rgba(56,189,248,.9);
+  }
+  .brand-mark svg{width:20px;height:20px}
+  .brand h1{margin:0; font-size:15px; font-weight:600; letter-spacing:-.01em; color:#f2f7ff; white-space:nowrap}
+  .eyebrow{
+    margin:2px 0 0; font-size:10px; font-weight:600;
+    letter-spacing:.16em; text-transform:uppercase; color:var(--text-3); white-space:nowrap;
+  }
+
+  .controls{display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+
+  /* ---------- connection chip ---------- */
+  .chip{
+    display:inline-flex; align-items:center; gap:8px;
+    padding:7px 11px; border-radius:9px;
+    font-size:10.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase;
+    color:var(--text-2); background:rgba(13,20,34,.7);
+    box-shadow:inset 0 0 0 1px var(--line);
+  }
+  .chip .dot{width:7px;height:7px;border-radius:99px;background:#4b5a70}
+  .chip .dot.live{background:currentColor;animation:pulseDot 1.8s ease-out infinite}
+  .chip-live{color:#34d399; box-shadow:inset 0 0 0 1px rgba(16,185,129,.34); background:rgba(16,185,129,.08)}
+  .chip-sim{color:#8ab4f8; box-shadow:inset 0 0 0 1px rgba(59,130,246,.34); background:rgba(59,130,246,.08)}
+  @keyframes pulseDot{
+    0%{box-shadow:0 0 0 0 currentColor}
+    70%{box-shadow:0 0 0 7px transparent}
+    100%{box-shadow:0 0 0 0 transparent}
+  }
+
+  /* ---------- buttons / select ---------- */
+  .btn{
+    display:inline-flex; align-items:center; gap:7px;
+    border:0; border-radius:9px; cursor:pointer;
+    padding:9px 13px; font-size:12.5px; font-weight:600; line-height:1; white-space:nowrap;
+    transition:background-color .15s, color .15s, box-shadow .15s, opacity .15s;
+  }
+  .btn svg{width:15px;height:15px}
+  .btn:disabled{opacity:.35; pointer-events:none}
+  .btn-solid{background:var(--accent); color:#04121f}
+  .btn-solid:hover{background:#7dd3fc}
+  .btn-ghost{background:rgba(13,20,34,.75); color:#c6d3e4; box-shadow:inset 0 0 0 1px var(--line-2)}
+  .btn-ghost:hover{color:#f6fafd; box-shadow:inset 0 0 0 1px rgba(148,163,184,.42)}
+  .btn-danger{background:rgba(244,63,94,.14); color:#fb7185; box-shadow:inset 0 0 0 1px rgba(244,63,94,.36)}
+  .btn-danger:hover{background:rgba(244,63,94,.24)}
+  .btn-sim-on{background:rgba(245,158,11,.14); color:#fbbf24; box-shadow:inset 0 0 0 1px rgba(245,158,11,.38)}
+  .btn-sm{padding:7px 11px; font-size:11.5px}
+
+  .select{
+    appearance:none;
+    padding:9px 10px; border-radius:9px; border:0; cursor:pointer;
+    font-family:var(--mono); font-size:11.5px; font-weight:600;
+    color:#c6d3e4; background:rgba(13,20,34,.75);
+    box-shadow:inset 0 0 0 1px var(--line-2);
+    outline:none;
+  }
+  .select:focus-visible,.btn:focus-visible{box-shadow:inset 0 0 0 1px var(--accent), 0 0 0 3px rgba(56,189,248,.18)}
+
+  /* ============================== Layout ================================= */
+  .wrap{
+    position:relative; z-index:1;
+    max-width:1280px; margin:0 auto;
+    padding:18px 20px 46px;
+    display:grid; gap:14px;
+  }
+  .grid-overview{display:grid; gap:14px; grid-template-columns:repeat(4,minmax(0,1fr))}
+  .grid-charts{display:grid; gap:14px; grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid-logs{display:grid; gap:14px; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+
+  @media (max-width:1120px){
+    .grid-overview{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid-charts{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid-logs{grid-template-columns:1fr}
+  }
+  @media (max-width:700px){
+    .grid-overview,.grid-charts{grid-template-columns:1fr}
+    .wrap{padding:14px 14px 40px}
+    .topbar-in{padding:11px 14px}
+  }
+
+  /* ============================== Cards ================================= */
+  .card{
+    position:relative; border-radius:var(--r);
+    padding:18px;
+    background:linear-gradient(180deg, rgba(148,163,184,.055), rgba(148,163,184,0) 45%), var(--panel);
+    border:1px solid var(--line);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+    transition:border-color .25s, box-shadow .25s;
+  }
+  .card-head{display:flex; align-items:flex-start; justify-content:space-between; gap:12px}
+  .card-title{
+    margin:0; font-size:10.5px; font-weight:700;
+    letter-spacing:.13em; text-transform:uppercase; color:var(--text-2);
+  }
+  .card-sub{margin:4px 0 0; font-size:11px; color:var(--text-3)}
+
+  /* ============================== Badges ================================ */
+  .badge{
+    display:inline-flex; align-items:center; width:max-content;
+    padding:3px 7px; border-radius:6px;
+    font-size:9.5px; font-weight:700; letter-spacing:.1em;
+    text-transform:uppercase; white-space:nowrap;
+  }
+  .b-ok{color:#34d399; background:rgba(16,185,129,.10); box-shadow:inset 0 0 0 1px rgba(16,185,129,.26)}
+  .b-warn{color:#fbbf24; background:rgba(245,158,11,.12); box-shadow:inset 0 0 0 1px rgba(245,158,11,.30)}
+  .b-crit{color:#fb7185; background:rgba(244,63,94,.14); box-shadow:inset 0 0 0 1px rgba(244,63,94,.38); animation:blink 1.7s ease-in-out infinite}
+  .b-fault{color:#fcd34d; background:rgba(245,158,11,.16); box-shadow:inset 0 0 0 1px rgba(245,158,11,.40)}
+  .b-idle{color:#8b9cb2; background:rgba(100,116,139,.12); box-shadow:inset 0 0 0 1px rgba(100,116,139,.26)}
+  @keyframes blink{0%,100%{opacity:1} 50%{opacity:.55}}
+
+  /* ============================== Sensor card =========================== */
+  .reading{display:flex; align-items:baseline; gap:6px; margin-top:16px}
+  .reading-value{
+    font-size:38px; font-weight:600; line-height:1; letter-spacing:-.025em;
+    font-variant-numeric:tabular-nums;
+  }
+  .reading-unit{font-size:12.5px; color:var(--text-3)}
+  .is-ok{color:#eef4fb}
+  .is-warn{color:#fbbf24}
+  .is-crit{color:#fb7185}
+  .is-idle{color:#5f7086}
+
+  .scale{margin-top:16px}
+  .scale-bar{position:relative; height:18px; display:flex; align-items:center}
+  .scale-track{width:100%; height:6px; border-radius:99px}
+  .scale-marker{
+    position:absolute; top:50%; left:0;
+    height:18px; width:3px; border-radius:2px; background:#fff;
+    transform:translate(-50%,-50%);
+    box-shadow:0 0 0 1px rgba(6,9,16,.9), 0 0 10px rgba(255,255,255,.5);
+    opacity:0; transition:left .3s ease, opacity .2s ease;
+  }
+  .scale-marker.on{opacity:1}
+  .scale-labels{
+    display:flex; justify-content:space-between; margin-top:5px;
+    font-family:var(--mono); font-size:9.5px; color:var(--text-3);
+  }
+
+  .stats{display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin:14px 0 0}
+  .stats > div{border-radius:9px; padding:7px 9px; background:var(--panel-2); border:1px solid var(--line)}
+  .stats dt{font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text-3)}
+  .stats dd{margin:3px 0 0; font-family:var(--mono); font-size:11.5px; font-weight:600; color:#c3d0e0; font-variant-numeric:tabular-nums}
+  .rule{margin:13px 0 0; font-size:10.5px; color:var(--text-3); line-height:1.5}
+
+  /* ============================== Health card =========================== */
+  .gauge{position:relative; display:grid; place-items:center; margin:12px 0 6px}
+  .gauge svg{width:152px; height:152px; transform:rotate(-90deg)}
+  .gauge-track{fill:none; stroke:rgba(148,163,184,.12); stroke-width:9}
+  .gauge-arc{
+    fill:none; stroke:var(--accent); stroke-width:9; stroke-linecap:round;
+    transition:stroke-dashoffset .6s cubic-bezier(.4,0,.2,1), stroke .4s ease;
+  }
+  .gauge-center{position:absolute; display:flex; flex-direction:column; align-items:center}
+  .gauge-score{font-size:33px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums; line-height:1}
+  .gauge-unit{font-size:9px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--text-3); margin-top:4px}
+
+  .health-label{margin:2px 0 0; text-align:center; font-size:12px; font-weight:600; color:var(--text-2)}
+  .health-label.tone-warn{color:#fbbf24}
+  .health-label.tone-crit{color:#fb7185}
+
+  .health-stats{display:grid; grid-template-columns:1fr 1fr; gap:7px; margin:16px 0 0}
+  .health-stats > div{border-radius:9px; padding:7px 9px; background:var(--panel-2); border:1px solid var(--line)}
+  .health-stats dt{font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text-3)}
+  .health-stats dd{margin:3px 0 0; font-family:var(--mono); font-size:11.5px; font-weight:600; color:#c3d0e0; font-variant-numeric:tabular-nums}
+
+  /* ============================== Alarm banner ========================== */
+  .alarm{
+    display:flex; align-items:center; gap:13px;
+    padding:13px 16px; border-radius:12px;
+    border:1px solid rgba(244,63,94,.42);
+    background:linear-gradient(90deg, rgba(244,63,94,.16), rgba(244,63,94,.03));
+    color:#ffd9df;
+  }
+  .alarm.warn{border-color:rgba(245,158,11,.42); background:linear-gradient(90deg, rgba(245,158,11,.15), rgba(245,158,11,.03)); color:#fde8bd}
+  .alarm-pulse{
+    width:10px; height:10px; border-radius:99px; flex:0 0 auto;
+    background:#f43f5e; animation:ring 1.6s ease-out infinite;
+  }
+  .alarm.warn .alarm-pulse{background:#f59e0b}
+  @keyframes ring{
+    0%{box-shadow:0 0 0 0 rgba(244,63,94,.5)}
+    70%{box-shadow:0 0 0 12px rgba(244,63,94,0)}
+    100%{box-shadow:0 0 0 0 rgba(244,63,94,0)}
+  }
+  .alarm-text{display:flex; flex-direction:column; gap:2px; min-width:0}
+  .alarm-text strong{font-size:12.5px; font-weight:700; letter-spacing:.02em}
+  .alarm-text span{font-size:11.5px; opacity:.86; line-height:1.4}
+  .alarm-time{margin-left:auto; font-family:var(--mono); font-size:11px; opacity:.7; white-space:nowrap; flex:0 0 auto}
+
+  /* ============================== Charts ================================ */
+  .chart-wrap{position:relative; height:216px; margin-top:12px}
+  .pill{
+    padding:4px 8px; border-radius:7px;
+    font-family:var(--mono); font-size:11px; font-weight:600; white-space:nowrap;
+    color:#a6c8e2; background:rgba(56,189,248,.08);
+    box-shadow:inset 0 0 0 1px rgba(56,189,248,.22);
+  }
+
+  /* ============================== FFT =================================== */
+  .grid-fft{display:grid; gap:14px; grid-template-columns:minmax(0,2.1fr) minmax(0,1fr)}
+  @media (max-width:1120px){ .grid-fft{grid-template-columns:1fr} }
+  .fft-wrap{position:relative; height:256px; margin-top:14px}
+  .fft-empty{
+    position:absolute; inset:0; display:grid; place-items:center;
+    padding:0 24px; text-align:center; font-size:11.5px; line-height:1.5; color:var(--text-3);
+  }
+  .fft-legend{display:flex; gap:13px; flex-wrap:wrap; align-items:center}
+  .lg{display:inline-flex; align-items:center; gap:6px; font-family:var(--mono); font-size:10.5px; color:var(--text-2)}
+  .lg i{display:block; width:14px; height:3px; border-radius:2px}
+  .lg-x i{background:#38bdf8}
+  .lg-y i{background:#34d399}
+  .lg-z i{background:#a78bfa}
+  .fft-foot{
+    display:flex; flex-wrap:wrap; gap:16px; margin-top:14px;
+    font-family:var(--mono); font-size:10.5px; color:var(--text-3);
+  }
+  .fft-foot b{color:#c3d0e0; font-weight:600}
+  .fft-note{color:#fbbf24}
+  .select-sm{padding:6px 9px; font-size:10.5px}
+  .fft-ctl{display:inline-flex; align-items:center; gap:5px;
+    font-size:9.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text-3)}
+  .peaks{list-style:none; margin:14px 0 0; padding:0; display:grid; gap:7px}
+  .pk{
+    display:grid; grid-template-columns:8px 1fr auto; align-items:center; gap:10px;
+    padding:9px 10px; border-radius:9px;
+    background:var(--panel-2); border:1px solid var(--line);
+    font-family:var(--mono); font-size:11px;
+  }
+  .pk i{width:8px; height:8px; border-radius:99px}
+  .pk b{color:#dbe6f4; font-weight:600; font-variant-numeric:tabular-nums}
+  .pk span{color:var(--text-3); font-variant-numeric:tabular-nums}
+  .pk-empty{padding:18px 4px; text-align:center; font-size:11.5px; color:var(--text-3)}
+  .fft-stats{display:grid; grid-template-columns:1fr 1fr; gap:7px; margin:12px 0 0}
+  .fft-stats > div{border-radius:9px; padding:7px 9px; background:var(--panel-2); border:1px solid var(--line)}
+  .fft-stats dt{font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text-3)}
+  .fft-stats dd{margin:3px 0 0; font-family:var(--mono); font-size:11.5px; font-weight:600; color:#c3d0e0; font-variant-numeric:tabular-nums}
+
+  /* ============================== Events ================================ */
+  .events{list-style:none; margin:12px 0 0; padding:0; max-height:330px; overflow:auto}
+  .ev{display:flex; align-items:flex-start; gap:10px; padding:9px 4px; border-bottom:1px solid rgba(148,163,184,.07)}
+  .ev-time{font-family:var(--mono); font-size:10.5px; color:var(--text-3); flex:0 0 auto; padding-top:1px}
+  .ev-mark{width:6px; height:6px; border-radius:99px; flex:0 0 auto; margin-top:5px; background:#64748b}
+  .ev-crit .ev-mark{background:#f43f5e; box-shadow:0 0 0 3px rgba(244,63,94,.16)}
+  .ev-warn .ev-mark{background:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.14)}
+  .ev-ok .ev-mark{background:#10b981; box-shadow:0 0 0 3px rgba(16,185,129,.14)}
+  .ev-fault .ev-mark{background:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.16)}
+  .ev-sys .ev-mark{background:#38bdf8; box-shadow:0 0 0 3px rgba(56,189,248,.14)}
+  .ev-body{display:flex; flex-direction:column; gap:1px; min-width:0}
+  .ev-body strong{font-size:11.5px; font-weight:600; color:#dbe6f4}
+  .ev-body span{font-size:11px; color:var(--text-3); line-height:1.4}
+  .ev-empty{padding:26px 4px; text-align:center; font-size:11.5px; color:var(--text-3); border:0}
+
+  /* ============================== Table ================================= */
+  .table-wrap{
+    margin-top:12px; max-height:330px; overflow:auto;
+    border-radius:10px; border:1px solid var(--line);
+  }
+  table.table{width:100%; border-collapse:collapse; font-size:11.5px}
+  .table thead th{
+    position:sticky; top:0; z-index:2;
+    background:#0a1120;
+    padding:9px 12px; text-align:right;
+    font-size:9px; font-weight:700; letter-spacing:.11em; text-transform:uppercase;
+    color:var(--text-3); white-space:nowrap;
+    border-bottom:1px solid var(--line);
+  }
+  .table thead th:first-child{text-align:left}
+  .table thead th:last-child{text-align:left}
+  .table td{padding:8px 12px; border-bottom:1px solid rgba(148,163,184,.07); color:#cbd5e1; white-space:nowrap}
+  .table td.num{text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums}
+  .table td.c-time{color:var(--text-3)}
+  .table tbody tr:hover{background:rgba(148,163,184,.05)}
+  .c-ok{color:#cbd5e1}
+  .c-warn{color:#fbbf24}
+  .c-crit{color:#fb7185; font-weight:600}
+  .c-idle{color:#5f7086}
+  .log-empty{padding:34px 12px; text-align:center; color:var(--text-3); font-size:11.5px}
+
+  /* ============================== Scrollbars ============================ */
+  *::-webkit-scrollbar{width:8px;height:8px}
+  *::-webkit-scrollbar-track{background:transparent}
+  *::-webkit-scrollbar-thumb{background:#1b2637; border-radius:99px}
+  *::-webkit-scrollbar-thumb:hover{background:#2a3a52}
+
+  /* ============================== Toast ================================ */
+  #toast{
+    position:fixed; right:16px; bottom:16px; z-index:60;
+    max-width:23rem; padding:11px 14px; border-radius:10px;
+    font-size:12px; line-height:1.45;
+    background:rgba(6,9,16,.96); color:#dbe6f4;
+    box-shadow:inset 0 0 0 1px var(--line-2), 0 22px 50px -16px rgba(0,0,0,.95);
+    transition:opacity .3s ease, transform .3s ease;
+    opacity:0; transform:translateY(8px); pointer-events:none;
+  }
+  #toast.on{opacity:1; transform:none}
+
+  /* ============================== Footer =============================== */
+  footer{padding-top:6px; text-align:center; font-size:10.5px; color:#475569}
+</style>
+</head>
+
+<body>
+
+<!-- ================================ TOP BAR ================================ -->
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12.5h3.6l2-5.4 3 11 2.6-7.6 1.9 4.2H22" />
+        </svg>
+      </span>
+      <div>
+        <h1>Predictive Maintenance</h1>
+        <p class="eyebrow">ESP32 · MPU6050 · DS18B20 · Photodiode</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div id="conn-chip" class="chip">
+        <i id="conn-dot" class="dot"></i>
+        <span id="conn-text">Disconnected</span>
+      </div>
+
+      <select id="baud" class="select" title="Serial baud rate" aria-label="Serial baud rate">
+        <option value="9600">9600</option>
+        <option value="19200">19200</option>
+        <option value="38400">38400</option>
+        <option value="57600">57600</option>
+        <option value="115200" selected>115200</option>
+      </select>
+
+      <button id="btn-connect" class="btn btn-solid">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 3v6" /><path d="M15 3v6" /><path d="M7 9h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5z" /><path d="M12 18v3" />
+        </svg>
+        <span id="btn-connect-label">Connect device</span>
+      </button>
+
+      <button id="btn-sim" class="btn btn-ghost">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 4l12 8-12 8z" />
+        </svg>
+        <span id="btn-sim-label">Demo simulation</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ================================== MAIN ================================= -->
+<main class="wrap">
+
+  <div id="alarm" class="alarm" role="status" aria-live="polite" hidden>
+    <span class="alarm-pulse"></span>
+    <div class="alarm-text">
+      <strong id="alarm-title">Maintenance required</strong>
+      <span id="alarm-sub"></span>
+    </div>
+    <span id="alarm-time" class="alarm-time"></span>
+  </div>
+
+  <!-- ---------- overview: health + 3 sensor cards (injected) ---------- -->
+  <section class="grid-overview" id="overview">
+
+    <article class="card health">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Machine health</h2>
+          <p class="card-sub">Composite of all channels</p>
+        </div>
+        <span id="status-badge" class="badge b-idle">Offline</span>
+      </div>
+
+      <div class="gauge">
+        <svg viewBox="0 0 140 140" aria-hidden="true">
+          <circle class="gauge-track" cx="70" cy="70" r="58"></circle>
+          <circle id="gauge-arc" class="gauge-arc" cx="70" cy="70" r="58"></circle>
+        </svg>
+        <div class="gauge-center">
+          <span id="health-score" class="gauge-score">—</span>
+          <span class="gauge-unit">score / 100</span>
+        </div>
+      </div>
+
+      <p id="status-label" class="health-label">Awaiting data</p>
+
+      <dl class="health-stats">
+        <div><dt>Readings</dt><dd id="stat-count">0</dd></div>
+        <div><dt>Last update</dt><dd id="stat-last">—</dd></div>
+        <div><dt>Sample rate</dt><dd id="stat-rate">—</dd></div>
+        <div><dt>Uptime</dt><dd id="stat-uptime">00:00</dd></div>
+      </dl>
+    </article>
+
+  </section>
+
+  <!-- ---------- trend charts (injected) ---------- -->
+  <section class="grid-charts" id="charts"></section>
+
+  <!-- ---------- 3-axis FFT spectrum ---------- -->
+  <section class="grid-fft">
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">3-Axis FFT spectrum</h2>
+          <p class="card-sub">MPU6050 X / Y / Z · Hann window · <span id="fft-nyq">0 – 60 Hz</span></p>
+        </div>
+        <div class="fft-legend">
+          <span class="lg lg-x"><i></i>X</span>
+          <span class="lg lg-y"><i></i>Y</span>
+          <span class="lg lg-z"><i></i>Z</span>
+          <select id="fft-size" class="select select-sm" title="FFT size" aria-label="FFT size">
+            <option value="128">N 128</option>
+            <option value="256" selected>N 256</option>
+            <option value="512">N 512</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="fft-wrap">
+        <canvas id="fft-canvas"></canvas>
+        <div id="fft-empty" class="fft-empty">Awaiting vibration samples — stream VibX / VibY / VibZ at ≥ 50 Hz (or start the demo).</div>
+      </div>
+
+      <div class="fft-foot">
+        <span>Sampling <b id="fft-sr">—</b></span>
+        <span>Resolution Δf <b id="fft-df">—</b></span>
+        <span>Window <b>Hann</b></span>
+        <span id="fft-note" class="fft-note"></span>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Spectral summary</h2>
+          <p class="card-sub">Dominant components &amp; overall level</p>
+        </div>
+      </div>
+
+      <ul id="fft-peaks" class="peaks"></ul>
+
+      <dl class="fft-stats">
+        <div><dt>RMS · X</dt><dd id="fft-rms-x">—</dd></div>
+        <div><dt>RMS · Y</dt><dd id="fft-rms-y">—</dd></div>
+        <div><dt>RMS · Z</dt><dd id="fft-rms-z">—</dd></div>
+        <div><dt>Dominant</dt><dd id="fft-dom">—</dd></div>
+      </dl>
+    </article>
+  </section>
+
+  <!-- ---------- logs ---------- -->
+  <section class="grid-logs">
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Event timeline</h2>
+          <p class="card-sub">Threshold crossings &amp; system events</p>
+        </div>
+        <button id="btn-clear-events" class="btn btn-ghost btn-sm">Clear</button>
+      </div>
+      <ul id="events" class="events"></ul>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Reading log</h2>
+          <p class="card-sub"><span id="log-count">0</span> readings captured · newest first</p>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button id="btn-clear" class="btn btn-ghost btn-sm">Clear</button>
+          <button id="btn-csv" class="btn btn-solid btn-sm">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Vibration (m/s²)</th>
+              <th>Temp (°C)</th>
+              <th>Fluid (ADC)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="log-body"></tbody>
+        </table>
+      </div>
+    </article>
+  </section>
+
+  <footer>
+    Web Serial API — Chrome or Edge on desktop · ESP32 frame: <span style="font-family:var(--mono)">Vibration / Temp / Fluid ADC / Status</span> · optional 3-axis stream: <span style="font-family:var(--mono)">VibX / VibY / VibZ</span> @ ≥ 50 Hz · 115200 8N1
+  </footer>
+</main>
+
+<div id="toast"></div>
+
+<script>
+/* ============================================================================
+   Predictive Maintenance · Machine Health Monitor
+   ESP32 telemetry (Web Serial) → threshold engine → live dashboard
+   + 3-axis FFT vibration spectrum (MPU6050 X / Y / Z)
+   ========================================================================== */
+
+/* ----------------------------- 1. Configuration -----------------------------
+   dir: 'above' → higher is worse       (vibration, temperature)
+   dir: 'below' → lower  is worse       (photodiode reflection — INVERTED)
+        A drop in reflected light means the fluid has gone dark / contaminated,
+        so LOW ADC ⇒ maintenance required and HIGH ADC ⇒ normal.
+--------------------------------------------------------------------------- */
+const SENSORS = {
+  vibration: {
+    key: 'vibration', label: 'Vibration', hardware: 'MPU6050 accelerometer',
+    unit: 'm/s²', dir: 'above', crit: 1.5, warn: 1.1, domain: [0, 2.4], decimals: 2,
+    color: '#38bdf8', soft: 'rgba(56,189,248,0.22)',
+    limitText: '1.50 m/s²',
+    ruleText: 'Maintenance required when the reading exceeds 1.50 m/s²'
+  },
+  temp: {
+    key: 'temp', label: 'Temperature', hardware: 'DS18B20 probe',
+    unit: '°C', dir: 'above', crit: 80, warn: 68, domain: [0, 100], decimals: 2,
+    color: '#fb923c', soft: 'rgba(251,146,60,0.22)',
+    limitText: '80.00 °C',
+    ruleText: 'Maintenance required when the reading exceeds 80.00 °C'
+  },
+  fluid: {
+    key: 'fluid', label: 'Fluid reflection', hardware: 'Photodiode · 12-bit ADC',
+    unit: 'ADC', dir: 'below', crit: 400, warn: 800, domain: [0, 1600], decimals: 0,
+    color: '#a78bfa', soft: 'rgba(167,139,250,0.22)',
+    limitText: '400 ADC',
+    ruleText: 'Maintenance required when reflection falls below 400 ADC'
+  }
+};
+
+const KEYS        = ['vibration', 'temp', 'fluid'];
+const RANK        = { idle: 0, ok: 1, warn: 2, crit: 3 };
+const MAX_POINTS  = 60;    // samples kept per chart
+const MAX_LOG_ROWS= 250;   // rows kept in the reading log table
+const STALE_MS    = 7000;  // watchdog: no telemetry for 7 s → fault
+
+/* ----------------------------- 2. State ---------------------------------- */
+const state = {
+  source: 'idle',                       // 'idle' | 'serial' | 'sim'
+  readings: [],
+  logCount: 0,
+  lastAt: 0,
+  startedAt: 0,
+  staleShown: false,
+  status: 'IDLE',
+  levels: { vibration: 'idle', temp: 'idle', fluid: 'idle' },
+  stats: {
+    vibration: { min: Infinity, max: -Infinity, sum: 0, n: 0 },
+    temp:      { min: Infinity, max: -Infinity, sum: 0, n: 0 },
+    fluid:     { min: Infinity, max: -Infinity, sum: 0, n: 0 }
+  },
+  stamps: [],
+  events: [],
+  frame: {},
+  serial: { port: null, reader: null, connected: false },
+  sim: { timer: null, startedAt: 0, fftT: 0 }
+};
+
+const dom = { cards: {}, charts: {} };
+
+/* ----------------------------- 3. Helpers -------------------------------- */
+const $ = (sel) => document.querySelector(sel);
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+const timeLabel = (d) => d.toLocaleTimeString('en-GB', { hour12: false });
+
+function fmt(key, v) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+  const cfg = SENSORS[key];
+  return cfg.decimals === 0
+    ? Math.round(v).toLocaleString('en-US')
+    : Number(v).toFixed(cfg.decimals);
+}
+
+function escapeHtml(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function showToast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('on'), 3400);
+}
+
+/* ------------------------ 4. Threshold evaluation ------------------------ */
+function levelOf(cfg, v) {
+  if (v === null || v === undefined) return 'idle';
+  if (cfg.dir === 'above') {
+    if (v > cfg.crit) return 'crit';
+    if (v > cfg.warn) return 'warn';
+    return 'ok';
+  }
+  /* dir === 'below' (inverted) */
+  if (v < cfg.crit) return 'crit';
+  if (v < cfg.warn) return 'warn';
+  return 'ok';
+}
+
+/* 0 = no margin left (at/over the limit), 1 = fully healthy */
+function headroom(cfg, v) {
+  if (v === null || v === undefined) return null;
+  if (cfg.dir === 'above') return clamp(1 - v / cfg.crit, 0, 1);
+  return clamp((v - cfg.crit) / (cfg.domain[1] - cfg.crit), 0, 1);
+}
+
+function badgeFor(cfg, level) {
+  switch (level) {
+    case 'ok':   return { text: 'Normal',    cls: 'b-ok' };
+    case 'warn': return { text: cfg.dir === 'above' ? 'Elevated' : 'Degraded', cls: 'b-warn' };
+    case 'crit': return { text: 'Critical',  cls: 'b-crit' };
+    case 'fault':return { text: 'No signal', cls: 'b-fault' };
+    default:     return { text: 'No data',   cls: 'b-idle' };
+  }
+}
+
+const levelClass = (lvl) => (lvl === 'ok' ? 'is-ok' : lvl === 'warn' ? 'is-warn' : lvl === 'crit' ? 'is-crit' : 'is-idle');
+
+const STATUS = {
+  IDLE:      { label: 'Awaiting data',            badge: 'Offline',   badgeCls: 'b-idle',  tone: 'none', dot: '#64748b' },
+  NORMAL:    { label: 'All systems nominal',      badge: 'Healthy',   badgeCls: 'b-ok',    tone: 'none', dot: '#10b981' },
+  ATTENTION: { label: 'Elevated — monitor closely', badge: 'Attention', badgeCls: 'b-warn', tone: 'warn', dot: '#f59e0b' },
+  CRITICAL:  { label: 'Maintenance required',     badge: 'Critical',  badgeCls: 'b-crit',  tone: 'crit', dot: '#f43f5e' },
+  FAULT:     { label: 'Sensor fault',             badge: 'Fault',     badgeCls: 'b-fault', tone: 'warn', dot: '#f59e0b' }
+};
+
+/* --------------------------- 5. Sensor cards ----------------------------- */
+function paintScale(cfg, refs) {
+  const [dmin, dmax] = cfg.domain;
+  const pct = (v) => ((v - dmin) / (dmax - dmin)) * 100;
+  const w = pct(cfg.warn);
+  const c = pct(cfg.crit);
+
+  const okZone = 'rgba(16,185,129,0.32)';
+  const warnZone = 'rgba(245,158,11,0.40)';
+  const critZone = 'rgba(244,63,94,0.46)';
+
+  refs.track.style.background = cfg.dir === 'above'
+    ? `linear-gradient(90deg, ${okZone} 0 ${w}%, ${warnZone} ${w}% ${c}%, ${critZone} ${c}% 100%)`
+    : `linear-gradient(90deg, ${critZone} 0 ${c}%, ${warnZone} ${c}% ${w}%, ${okZone} ${w}% 100%)`;
+
+  refs.labels.innerHTML =
+    `<span>${fmt(cfg.key, dmin)}</span>` +
+    `<span>warn ${fmt(cfg.key, cfg.warn)}</span>` +
+    `<span>limit ${fmt(cfg.key, cfg.crit)}</span>`;
+}
+
+function buildSensorCards() {
+  const host = $('#overview');
+
+  KEYS.forEach((key) => {
+    const cfg = SENSORS[key];
+    const card = document.createElement('article');
+    card.className = 'card sensor';
+    card.dataset.key = key;
+
+    card.innerHTML =
+      `<div class="card-head">
+         <div>
+           <h2 class="card-title">${cfg.label}</h2>
+           <p class="card-sub">${cfg.hardware}</p>
+         </div>
+         <span class="badge b-idle" data-role="badge">No data</span>
+       </div>
+       <div class="reading">
+         <span class="reading-value is-idle" data-role="value">—</span>
+         <span class="reading-unit">${cfg.unit}</span>
+       </div>
+       <div class="scale">
+         <div class="scale-bar">
+           <div class="scale-track" data-role="track"></div>
+           <span class="scale-marker" data-role="marker"></span>
+         </div>
+         <div class="scale-labels" data-role="labels"></div>
+       </div>
+       <dl class="stats">
+         <div><dt>Min</dt><dd data-role="min">—</dd></div>
+         <div><dt>Max</dt><dd data-role="max">—</dd></div>
+         <div><dt>Avg</dt><dd data-role="avg">—</dd></div>
+       </dl>
+       <p class="rule">${cfg.ruleText}</p>`;
+
+    host.appendChild(card);
+
+    const q = (role) => card.querySelector('[data-role="' + role + '"]');
+    dom.cards[key] = {
+      root: card,
+      badge: q('badge'),
+      value: q('value'),
+      track: q('track'),
+      marker: q('marker'),
+      labels: q('labels'),
+      min: q('min'),
+      max: q('max'),
+      avg: q('avg')
+    };
+
+    paintScale(cfg, dom.cards[key]);
+  });
+}
+
+function updateSensorCard(key, reading) {
+  const cfg = SENSORS[key];
+  const refs = dom.cards[key];
+  const v = reading[key];
+  const lvl = reading.levels[key];
+
+  refs.value.textContent = fmt(key, v);
+  refs.value.className = 'reading-value ' + levelClass(lvl);
+
+  const b = badgeFor(cfg, lvl);
+  refs.badge.textContent = b.text;
+  refs.badge.className = 'badge ' + b.cls;
+
+  if (refs.chip) {
+    refs.chip.textContent = v === null || v === undefined ? '—' : fmt(key, v) + ' ' + cfg.unit;
+  }
+
+  if (v === null || v === undefined) {
+    refs.marker.classList.remove('on');
+  } else {
+    const [dmin, dmax] = cfg.domain;
+    refs.marker.style.left = clamp(((v - dmin) / (dmax - dmin)) * 100, 0, 100) + '%';
+    refs.marker.classList.add('on');
+  }
+
+  if (v !== null && v !== undefined) {
+    const st = state.stats[key];
+    st.min = Math.min(st.min, v);
+    st.max = Math.max(st.max, v);
+    st.sum += v;
+    st.n += 1;
+    refs.min.textContent = fmt(key, st.min);
+    refs.max.textContent = fmt(key, st.max);
+    refs.avg.textContent = fmt(key, st.sum / st.n);
+  }
+}
+
+/* ----------------------------- 6. Charts --------------------------------- */
+const bandPlugin = {
+  id: 'thresholdBands',
+
+  beforeDatasetsDraw(chart) {
+    const cfg = chart.$sensor;
+    const area = chart.chartArea;
+    if (!cfg || !area) return;
+
+    const { ctx, scales } = chart;
+    const yOf = (v) => clamp(scales.y.getPixelForValue(v), area.top, area.bottom);
+    const yCrit = yOf(cfg.crit);
+    const yWarn = yOf(cfg.warn);
+
+    ctx.save();
+    if (cfg.dir === 'above') {
+      ctx.fillStyle = 'rgba(244,63,94,0.12)';
+      ctx.fillRect(area.left, area.top, area.right - area.left, Math.max(0, yCrit - area.top));
+      ctx.fillStyle = 'rgba(245,158,11,0.09)';
+      ctx.fillRect(area.left, yCrit, area.right - area.left, Math.max(0, yWarn - yCrit));
+    } else {
+      ctx.fillStyle = 'rgba(244,63,94,0.12)';
+      ctx.fillRect(area.left, yCrit, area.right - area.left, Math.max(0, area.bottom - yCrit));
+      ctx.fillStyle = 'rgba(245,158,11,0.09)';
+      ctx.fillRect(area.left, yWarn, area.right - area.left, Math.max(0, yCrit - yWarn));
+    }
+    ctx.restore();
+  },
+
+  afterDatasetsDraw(chart) {
+    const cfg = chart.$sensor;
+    const area = chart.chartArea;
+    if (!cfg || !area) return;
+
+    const { ctx, scales } = chart;
+    const yOf = (v) => clamp(scales.y.getPixelForValue(v), area.top, area.bottom);
+
+    const lines = [
+      { v: cfg.crit, color: '#fb7185', text: 'LIMIT ' + cfg.limitText },
+      { v: cfg.warn, color: '#fbbf24', text: 'WARN ' + fmt(cfg.key, cfg.warn) + ' ' + cfg.unit }
+    ];
+
+    ctx.save();
+    lines.forEach((l) => {
+      const y = yOf(l.v);
+      ctx.beginPath();
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = l.color;
+      ctx.moveTo(area.left, y);
+      ctx.lineTo(area.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '600 9.5px ui-monospace, Menlo, monospace';
+      ctx.fillStyle = l.color;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(l.text, area.right - 2, y - 3);
+    });
+    ctx.restore();
+  }
+};
+
+function buildChartCards() {
+  const host = $('#charts');
+
+  KEYS.forEach((key) => {
+    const cfg = SENSORS[key];
+    const card = document.createElement('article');
+    card.className = 'card chart-card';
+
+    card.innerHTML =
+      `<div class="card-head">
+         <div>
+           <h3 class="card-title">${cfg.label} trend</h3>
+           <p class="card-sub">${cfg.unit} · last ${MAX_POINTS} samples · limit ${cfg.limitText}</p>
+         </div>
+         <span class="pill" data-role="chip">—</span>
+       </div>
+       <div class="chart-wrap"><canvas data-role="canvas"></canvas></div>`;
+
+    host.appendChild(card);
+
+    dom.cards[key].chip = card.querySelector('[data-role="chip"]');
+    dom.cards[key].canvas = card.querySelector('[data-role="canvas"]');
+  });
+}
+
+function initCharts() {
+  Chart.defaults.font.family = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  Chart.defaults.font.size = 11;
+  Chart.defaults.color = '#63758c';
+
+  KEYS.forEach((key) => {
+    const cfg = SENSORS[key];
+
+    const chart = new Chart(dom.cards[key].canvas, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: cfg.label,
+          data: [],
+          borderColor: cfg.color,
+          borderWidth: 2,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 3.5,
+          pointHoverBackgroundColor: cfg.color,
+          pointHoverBorderColor: '#060910',
+          pointHoverBorderWidth: 2,
+          fill: true,
+          spanGaps: true,
+          backgroundColor: (c) => {
+            const area = c.chart.chartArea;
+            if (!area) return cfg.soft;
+            const g = c.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+            g.addColorStop(0, cfg.soft);
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            return g;
+          }
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 220 },
+        interaction: { intersect: false, mode: 'index' },
+        layout: { padding: { top: 10, right: 6 } },
+        scales: {
+          x: {
+            grid: { color: 'rgba(148,163,184,0.05)', drawTicks: false },
+            border: { color: 'rgba(148,163,184,0.14)' },
+            ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 5, font: { size: 10 }, color: '#63758c' }
+          },
+          y: {
+            min: cfg.domain[0],
+            suggestedMax: cfg.domain[1],
+            grid: { color: 'rgba(148,163,184,0.05)' },
+            border: { display: false },
+            ticks: { maxTicksLimit: 5, font: { size: 10 }, color: '#63758c' }
+          }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'rgba(6,9,16,0.95)',
+            borderColor: 'rgba(148,163,184,0.22)',
+            borderWidth: 1,
+            titleColor: '#e8eef8',
+            bodyColor: '#b6c4d6',
+            padding: 10,
+            displayColors: false,
+            callbacks: {
+              label: (item) => item.parsed.y === null
+                ? 'no reading'
+                : fmt(key, item.parsed.y) + ' ' + cfg.unit
+            }
+          }
+        }
+      },
+      plugins: [bandPlugin]
+    });
+
+    chart.$sensor = cfg;
+    dom.charts[key] = chart;
+  });
+}
+
+function pushChartPoint(key, label, value) {
+  const chart = dom.charts[key];
+  chart.data.labels.push(label);
+  chart.data.datasets[0].data.push(value === undefined ? null : value);
+
+  while (chart.data.labels.length > MAX_POINTS) {
+    chart.data.labels.shift();
+    chart.data.datasets[0].data.shift();
+  }
+  chart.update();
+}
+
+/* ------------------------- 7. Health & status ---------------------------- */
+function healthScore(reading) {
+  const parts = KEYS
+    .map((k) => headroom(SENSORS[k], reading[k]))
+    .filter((v) => v !== null);
+  if (!parts.length) return null;
+  return Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 100);
+}
+
+function setGauge(score, status) {
+  const arc = $('#gauge-arc');
+  const C = 2 * Math.PI * arc.r.baseVal.value;
+  arc.style.strokeDasharray = C;
+
+  if (score === null) {
+    arc.style.strokeDashoffset = C;
+    $('#health-score').textContent = '—';
+    return;
+  }
+  arc.style.strokeDashoffset = C * (1 - score / 100);
+  arc.style.stroke = status === 'CRITICAL' ? '#f43f5e'
+    : (status === 'ATTENTION' || status === 'FAULT') ? '#f59e0b'
+    : '#10b981';
+  $('#health-score').textContent = score;
+}
+
+function criticalDetail(reading) {
+  const parts = [];
+  KEYS.forEach((k) => {
+    if (reading.levels && reading.levels[k] === 'crit') {
+      const cfg = SENSORS[k];
+      parts.push(cfg.label + ' ' + fmt(k, reading[k]) + ' ' + cfg.unit +
+        (cfg.dir === 'above' ? ' is above the ' : ' is below the ') + cfg.limitText + ' limit');
+    }
+  });
+  return parts.join(' · ');
+}
+
+function attentionDetail(reading) {
+  const parts = [];
+  KEYS.forEach((k) => {
+    if (reading.levels && reading.levels[k] === 'warn') {
+      const cfg = SENSORS[k];
+      parts.push(cfg.label + ' ' + fmt(k, reading[k]) + ' ' + cfg.unit + ' — approaching the ' + cfg.limitText + ' limit');
+    }
+  });
+  return parts.join(' · ');
+}
+
+function faultDetail(reading) {
+  if (reading && reading.deviceStatus && /fault|error|fail|invalid|disconn/i.test(reading.deviceStatus)) {
+    return 'Device reported: ' + reading.deviceStatus;
+  }
+  const missing = KEYS.filter((k) => reading && (reading[k] === null || reading[k] === undefined));
+  if (missing.length) {
+    return 'No valid reading from ' + missing.map((k) => SENSORS[k].label).join(', ') + '.';
+  }
+  return 'The device stopped streaming telemetry.';
+}
+
+function updateStatus(reading) {
+  const status = reading.status;
+  const meta = STATUS[status] || STATUS.IDLE;
+
+  const badge = $('#status-badge');
+  badge.textContent = meta.badge;
+  badge.className = 'badge ' + meta.badgeCls;
+
+  const label = $('#status-label');
+  label.textContent = meta.label;
+  label.className = 'health-label' + (meta.tone === 'none' ? '' : ' tone-' + meta.tone);
+
+  setGauge(healthScore(reading), status);
+
+  const box = $('#alarm');
+  if (status !== 'CRITICAL' && status !== 'FAULT') {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.classList.toggle('warn', status === 'FAULT');
+
+  $('#alarm-title').textContent = status === 'FAULT' ? 'Sensor fault — telemetry incomplete' : 'Maintenance required';
+  $('#alarm-sub').textContent = status === 'FAULT' ? faultDetail(reading) : criticalDetail(reading);
+  $('#alarm-time').textContent = reading.t ? timeLabel(reading.t) : '';
+}
+
+/* ----------------------------- 8. Events --------------------------------- */
+function renderEventsEmpty() {
+  $('#events').innerHTML = '<li class="ev-empty">No events yet — threshold crossings will appear here.</li>';
+}
+
+function pushEvent(kind, title, detail) {
+  const ev = { t: new Date(), kind: kind, title: title, detail: detail };
+  state.events.push(ev);
+  if (state.events.length > 200) state.events.shift();
+
+  const list = $('#events');
+  const empty = list.querySelector('.ev-empty');
+  if (empty) empty.remove();
+
+  const li = document.createElement('li');
+  li.className = 'ev ev-' + kind;
+  li.innerHTML =
+    '<span class="ev-time">' + timeLabel(ev.t) + '</span>' +
+    '<span class="ev-mark"></span>' +
+    '<div class="ev-body"><strong>' + escapeHtml(ev.title) + '</strong>' +
+    '<span>' + escapeHtml(ev.detail) + '</span></div>';
+
+  list.insertBefore(li, list.firstChild);
+  while (list.children.length > 60) list.removeChild(list.lastChild);
+}
+
+function clearEvents() {
+  state.events = [];
+  renderEventsEmpty();
+  showToast('Event timeline cleared.');
+}
+
+function logLevelChange(key, from, to, reading) {
+  const cfg = SENSORS[key];
+  const label = cfg.label;
+  const val = fmt(key, reading[key]) + ' ' + cfg.unit;
+
+  if (to === 'crit') {
+    pushEvent('crit', label + ' critical',
+      val + ' — ' + (cfg.dir === 'above' ? 'above' : 'below') + ' the ' + cfg.limitText + ' limit');
+  } else if (to === 'warn') {
+    pushEvent('warn', label + (cfg.dir === 'above' ? ' elevated' : ' degraded'),
+      val + ' — approaching the ' + cfg.limitText + ' limit');
+  } else if (to === 'ok' && (from === 'warn' || from === 'crit')) {
+    pushEvent('ok', label + ' recovered', val + ' — back within normal range');
+  } else if (to === 'ok' && from === 'idle') {
+    pushEvent('ok', label + ' signal restored', val);
+  } else if (to === 'idle' && from !== 'idle') {
+    pushEvent('fault', label + ' — no signal', 'The sensor returned no valid reading.');
+  }
+}
+
+/* --------------------------- 9. Reading pipeline ------------------------- */
+function applyReading(reading) {
+  /* --- evaluate each channel --- */
+  const levels = {};
+  let worst = 'ok';
+  let anyValue = false;
+
+  KEYS.forEach((key) => {
+    const v = reading[key];
+    const lvl = (v === null || v === undefined) ? 'idle' : levelOf(SENSORS[key], v);
+    levels[key] = lvl;
+    if (v !== null && v !== undefined) anyValue = true;
+    if (RANK[lvl] > RANK[worst]) worst = lvl;
+  });
+  reading.levels = levels;
+
+  let status;
+  if (reading.fault) status = 'FAULT';
+  else if (!anyValue) status = 'IDLE';
+  else if (worst === 'crit') status = 'CRITICAL';
+  else if (worst === 'warn') status = 'ATTENTION';
+  else status = 'NORMAL';
+  reading.status = status;
+  reading.t = reading.t || new Date();
+
+  const prevStatus = state.status;
+
+  /* --- bookkeeping --- */
+  state.readings.push(reading);
+  if (state.readings.length > 20000) state.readings.shift();
+  state.logCount += 1;
+  state.lastAt = Date.now();
+  state.staleShown = false;
+  if (!state.startedAt) state.startedAt = Date.now();
+  state.stamps.push(reading.t.getTime());
+  if (state.stamps.length > 12) state.stamps.shift();
+
+  /* --- render --- */
+  const label = timeLabel(reading.t);
+
+  KEYS.forEach((key) => {
+    pushChartPoint(key, label, reading[key]);
+    updateSensorCard(key, reading);
+
+    if (levels[key] !== state.levels[key]) {
+      logLevelChange(key, state.levels[key], levels[key], reading);
+      state.levels[key] = levels[key];
+    }
+  });
+
+  if (status === 'FAULT' && prevStatus !== 'FAULT') {
+    pushEvent('fault', 'Sensor fault', faultDetail(reading));
+  } else if (status === 'ATTENTION' && prevStatus !== 'ATTENTION' && prevStatus !== 'CRITICAL') {
+    pushEvent('warn', 'Attention', attentionDetail(reading));
+  }
+
+  state.status = status;
+  updateStatus(reading);
+  addLogRow(reading);
+
+  $('#stat-count').textContent = state.logCount;
+  $('#stat-last').textContent = label;
+}
+
+/* ------------------------------ 10. Log & CSV ---------------------------- */
+const LOGBADGE = {
+  NORMAL:    ['Normal',    'b-ok'],
+  ATTENTION: ['Attention', 'b-warn'],
+  CRITICAL:  ['Critical',  'b-crit'],
+  FAULT:     ['Fault',     'b-fault'],
+  IDLE:      ['No data',   'b-idle']
+};
+
+function logCellClass(lvl) {
+  return lvl === 'crit' ? 'c-crit' : lvl === 'warn' ? 'c-warn' : (lvl === 'ok' ? 'c-ok' : 'c-idle');
+}
+
+function renderLogEmpty() {
+  const tbody = $('#log-body');
+  tbody.innerHTML = '<tr class="log-empty"><td colspan="5">No readings yet — connect a device or start the demo simulation.</td></tr>';
+}
+
+function addLogRow(r) {
+  const tbody = $('#log-body');
+  const placeholder = tbody.querySelector('.log-empty');
+  if (placeholder) placeholder.remove();
+
+  const tr = document.createElement('tr');
+
+  const td = (text, cls) => {
+    const c = document.createElement('td');
+    c.textContent = text;
+    if (cls) c.className = cls;
+    return c;
+  };
+
+  tr.appendChild(td(timeLabel(r.t), 'num c-time'));
+
+  KEYS.forEach((key) => {
+    tr.appendChild(td(fmt(key, r[key]), 'num ' + logCellClass(r.levels[key])));
+  });
+
+  const tdStatus = document.createElement('td');
+  const span = document.createElement('span');
+  const meta = LOGBADGE[r.status] || LOGBADGE.IDLE;
+  span.className = 'badge ' + meta[1];
+  span.textContent = meta[0];
+  tdStatus.appendChild(span);
+  tr.appendChild(tdStatus);
+
+  tbody.insertBefore(tr, tbody.firstChild);
+  while (tbody.children.length > MAX_LOG_ROWS) tbody.removeChild(tbody.lastChild);
+}
+
+function clearSession() {
+  state.readings = [];
+  state.logCount = 0;
+  state.stamps = [];
+  state.startedAt = Date.now();
+  KEYS.forEach((k) => { state.stats[k] = { min: Infinity, max: -Infinity, sum: 0, n: 0 }; });
+
+  KEYS.forEach((key) => {
+    const refs = dom.cards[key];
+    refs.min.textContent = '—';
+    refs.max.textContent = '—';
+    refs.avg.textContent = '—';
+  });
+
+  $('#log-count').textContent = '0';
+  $('#stat-count').textContent = '0';
+  renderLogEmpty();
+  resetFft();
+  showToast('Reading log cleared — chart history is kept.');
+}
+
+function downloadCsv() {
+  if (!state.readings.length) {
+    showToast('No readings to export yet.');
+    return;
+  }
+
+  const header = ['timestamp_iso', 'vibration_m_s2', 'temperature_c', 'fluid_reflection_adc', 'status'];
+  const rows = state.readings.map((r) => [
+    r.t.toISOString(),
+    r.vibration === null || r.vibration === undefined ? '' : r.vibration,
+    r.temp === null || r.temp === undefined ? '' : r.temp,
+    r.fluid === null || r.fluid === undefined ? '' : r.fluid,
+    r.status || ''
+  ]);
+
+  const csv = [header].concat(rows).map((row) => row.join(',')).join('\r\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  a.href = url;
+  a.download = 'predictive-maintenance-' + stamp + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  showToast('Exported ' + state.readings.length + ' readings to CSV.');
+}
+
+/* ---------------------------- 11. 3-Axis FFT ----------------------------- */
+/* ESP32 MPU6050 → X / Y / Z acceleration samples.
+   Feed it with per-axis serial lines (VibX / VibY / VibZ) or a fast scalar
+   stream; the spectrum is a Hann-windowed radix-2 FFT of the newest N samples. */
+const FFT_SR      = 200;                 // nominal vibration sample rate (Hz)
+const AXES        = ['x', 'y', 'z'];
+const AXIS_COLOR  = { x: '#38bdf8', y: '#34d399', z: '#a78bfa' };
+
+const fftState = {
+  N: 256,
+  sr: FFT_SR,
+  fMax: 60,                              // displayed frequency window (Hz)
+  ampMax: 0.5,                           // fixed amplitude scale (m/s²); 0 = auto
+  bufs: { x: [], y: [], z: [] },
+  lastTripleAt: 0,
+  lastScalarAt: 0,
+  dirty: true,
+  topPeak: null
+};
+
+let fftChart = null;
+
+/* in-place radix-2 Cooley–Tukey FFT */
+function fft(re, im) {
+  const n = re.length;
+
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const ur = re[i + k], ui = im[i + k];
+        const xr = re[i + k + len / 2], xi = im[i + k + len / 2];
+        const vr = xr * cr - xi * ci;
+        const vi = xr * ci + xi * cr;
+        re[i + k] = ur + vr;
+        im[i + k] = ui + vi;
+        re[i + k + len / 2] = ur - vr;
+        im[i + k + len / 2] = ui - vi;
+        const ncr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = ncr;
+      }
+    }
+  }
+}
+
+/* Hann window + coherent gain (sum(w)/N) */
+function hannWindow(n) {
+  const w = new Float64Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
+    sum += w[i];
+  }
+  return { w: w, gain: sum / n };
+}
+
+/* single-sided amplitude spectrum (m/s²) of the newest N samples */
+function spectrumOf(buf, n) {
+  const re = new Float64Array(n), im = new Float64Array(n);
+  const win = hannWindow(n);
+  const len = Math.min(buf.length, n);
+  const start = buf.length - len;
+
+  let mean = 0;
+  for (let i = 0; i < len; i++) mean += buf[start + i];
+  mean /= (len || 1);
+
+  for (let i = 0; i < len; i++) re[i] = (buf[start + i] - mean) * win.w[i];
+
+  fft(re, im);
+
+  const bins = n >> 1;
+  const amps = new Float64Array(bins + 1);
+  for (let k = 1; k <= bins; k++) {
+    amps[k] = (2 / (n * win.gain)) * Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+  }
+  return amps;
+}
+
+function pushVibBlock(xs, ys, zs) {
+  const cap = fftState.N * 2;
+  const add = (buf, arr) => {
+    for (let i = 0; i < arr.length; i++) buf.push(arr[i]);
+    if (buf.length > cap) buf.splice(0, buf.length - cap);
+  };
+  add(fftState.bufs.x, xs);
+  add(fftState.bufs.y, ys);
+  add(fftState.bufs.z, zs);
+  fftState.dirty = true;
+}
+
+function clearFftBuffers() {
+  fftState.bufs = { x: [], y: [], z: [] };
+  fftState.topPeak = null;
+  fftState.dirty = true;
+}
+
+function resetFft() {
+  clearFftBuffers();
+  fftState.lastTripleAt = 0;
+  fftState.lastScalarAt = 0;
+  if (fftChart) {
+    fftChart.data.datasets.forEach((d) => { d.data = []; });
+    fftChart.update('none');
+  }
+}
+
+/* measure the serial stream rate from consecutive samples */
+function noteSampleTiming() {
+  if (state.source !== 'serial') return;
+  const now = performance.now();
+  if (fftState.lastTripleAt) {
+    const dt = (now - fftState.lastTripleAt) / 1000;
+    if (dt > 0.0004 && dt < 2) {
+      const measured = clamp(1 / dt, 1, 2000);
+      fftState.sr = fftState.sr + (measured - fftState.sr) * 0.12;
+    }
+  }
+  fftState.lastTripleAt = now;
+}
+
+/* highlight the strongest spectral line */
+const fftPeakPlugin = {
+  id: 'fftPeak',
+  afterDatasetsDraw(chart) {
+    const pk = fftState.topPeak;
+    const area = chart.chartArea;
+    if (!pk || !area) return;
+
+    const x = chart.scales.x.getPixelForValue(pk.f);
+    if (x < area.left || x > area.right) return;
+
+    const { ctx } = chart;
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = AXIS_COLOR[pk.axis];
+    ctx.moveTo(x, area.top);
+    ctx.lineTo(x, area.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const label = pk.f.toFixed(1) + ' Hz';
+    ctx.font = '600 10px ui-monospace, Menlo, monospace';
+    const w = ctx.measureText(label).width + 10;
+    const lx = clamp(x + 6, area.left, Math.max(area.left, area.right - w));
+
+    ctx.fillStyle = 'rgba(6,9,16,0.92)';
+    ctx.fillRect(lx, area.top + 2, w, 16);
+    ctx.fillStyle = AXIS_COLOR[pk.axis];
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, lx + 5, area.top + 10);
+
+    ctx.restore();
+  }
+};
+
+function initFftChart() {
+  fftChart = new Chart($('#fft-canvas'), {
+    type: 'line',
+    data: {
+      datasets: AXES.map((ax) => ({
+        label: ax.toUpperCase(),
+        data: [],
+        borderColor: AXIS_COLOR[ax],
+        backgroundColor: AXIS_COLOR[ax] + '20',
+        borderWidth: 1.8,
+        tension: 0.18,
+        pointRadius: 0,
+        pointHoverRadius: 3,
+        pointHoverBackgroundColor: AXIS_COLOR[ax],
+        pointHoverBorderColor: '#060910',
+        pointHoverBorderWidth: 2,
+        fill: ax === 'x' ? 'origin' : false,
+        parsing: false
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { intersect: false, mode: 'index' },
+      layout: { padding: { top: 4, right: 8 } },
+      scales: {
+        x: {
+          type: 'linear',
+          min: 0,
+          max: 60,
+          title: { display: true, text: 'Frequency (Hz)', color: '#63758c', font: { size: 10, weight: 'bold' } },
+          grid: { color: 'rgba(148,163,184,0.05)' },
+          border: { color: 'rgba(148,163,184,0.14)' },
+          ticks: { color: '#63758c', font: { size: 10 }, maxTicksLimit: 8 }
+        },
+        y: {
+          beginAtZero: true,
+          max: 0.5,
+          title: { display: true, text: 'Amplitude (m/s²)', color: '#63758c', font: { size: 10, weight: 'bold' } },
+          grid: { color: 'rgba(148,163,184,0.05)' },
+          border: { display: false },
+          ticks: { color: '#63758c', font: { size: 10 }, maxTicksLimit: 5 }
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(6,9,16,0.95)',
+          borderColor: 'rgba(148,163,184,0.22)',
+          borderWidth: 1,
+          titleColor: '#e8eef8',
+          bodyColor: '#b6c4d6',
+          padding: 10,
+          usePointStyle: true,
+          callbacks: {
+            title: (items) => (items.length ? items[0].parsed.x.toFixed(1) + ' Hz' : ''),
+            label: (item) => ' ' + item.dataset.label + ' · ' + item.parsed.y.toFixed(3) + ' m/s²'
+          }
+        }
+      }
+    },
+    plugins: [fftPeakPlugin]
+  });
+}
+
+/* local maxima of one axis spectrum */
+function localPeaks(freqs, amps, axis) {
+  const out = [];
+  for (let i = 2; i < amps.length - 1; i++) {
+    if (amps[i] > amps[i - 1] && amps[i] >= amps[i + 1] && amps[i] > 0.006) {
+      out.push({ f: freqs[i], a: amps[i], axis: axis });
+    }
+  }
+  out.sort((p, q) => q.a - p.a);
+  return out.slice(0, 4);
+}
+
+/* merge the three axes and keep well-separated peaks */
+function pickPeaks(perAxis) {
+  const all = [];
+  AXES.forEach((ax) => perAxis[ax].forEach((p) => all.push(p)));
+  all.sort((p, q) => q.a - p.a);
+
+  const picked = [];
+  for (let i = 0; i < all.length; i++) {
+    if (picked.every((q) => Math.abs(q.f - all[i].f) > 3)) picked.push(all[i]);
+    if (picked.length >= 4) break;
+  }
+  return picked.sort((p, q) => p.f - q.f);
+}
+
+function renderFft() {
+  if (!fftChart) return;
+
+  const n = fftState.N;
+  const sr = fftState.sr;
+  const df = sr / n;
+  const bins = n >> 1;
+  const fMax = fftState.fMax;
+
+  const hasData = AXES.some((ax) => fftState.bufs[ax].length >= 24);
+  const emptyEl = $('#fft-empty');
+  if (emptyEl) emptyEl.hidden = hasData;
+
+  if (!hasData) {
+    fftState.topPeak = null;
+    fftChart.data.datasets.forEach((d) => { d.data = []; });
+    fftChart.update('none');
+    $('#fft-peaks').innerHTML = '<li class="pk-empty">No spectral peaks yet — waiting for vibration samples.</li>';
+    AXES.forEach((ax) => { $('#fft-rms-' + ax).textContent = '—'; });
+    $('#fft-dom').textContent = '—';
+    return;
+  }
+
+  const freqs = new Array(bins + 1);
+  for (let k = 0; k <= bins; k++) freqs[k] = k * df;
+
+  const perAxis = {};
+  let topAmp = 0;
+
+  AXES.forEach((ax, idx) => {
+    const amps = spectrumOf(fftState.bufs[ax], n);
+    perAxis[ax] = localPeaks(freqs, amps, ax);
+
+    const pts = [];
+    for (let k = 1; k <= bins; k++) {
+      if (freqs[k] > fMax) break;
+      if (amps[k] > topAmp) topAmp = amps[k];
+      pts.push({ x: freqs[k], y: amps[k] });
+    }
+    fftChart.data.datasets[idx].data = pts;
+  });
+
+  /* ---- axis ranges: low frequency window + low amplitude scale ---- */
+  const yMax = fftState.ampMax > 0
+    ? fftState.ampMax
+    : Math.max(0.05, topAmp * 1.25);
+
+  fftChart.options.scales.x.max = fMax;
+  fftChart.options.scales.y.max = yMax;
+
+  const peaks = pickPeaks(perAxis);
+  fftState.topPeak = peaks.length
+    ? peaks.reduce((a, b) => (b.a > a.a ? b : a))
+    : null;
+
+  fftChart.update('none');
+
+  /* ---- summary panel ---- */
+  const list = $('#fft-peaks');
+  if (!peaks.length) {
+    list.innerHTML = '<li class="pk-empty">No distinct peaks above the noise floor.</li>';
+  } else {
+    list.innerHTML = peaks
+      .slice()
+      .sort((a, b) => b.a - a.a)
+      .map((p) =>
+        '<li class="pk"><i style="background:' + AXIS_COLOR[p.axis] + '"></i>' +
+        '<b>' + p.f.toFixed(1) + ' Hz</b>' +
+        '<span>' + p.a.toFixed(3) + ' m/s² · ' + p.axis.toUpperCase() + '</span></li>')
+      .join('');
+  }
+
+  AXES.forEach((ax) => {
+    const buf = fftState.bufs[ax].slice(-n);
+    let s = 0;
+    for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+    $('#fft-rms-' + ax).textContent = Math.sqrt(s / Math.max(buf.length, 1)).toFixed(3);
+  });
+
+  const dom = peaks.length ? peaks.slice().sort((a, b) => b.a - a.a)[0] : null;
+  $('#fft-dom').textContent = dom ? dom.f.toFixed(1) + ' Hz' : '—';
+
+  $('#fft-sr').textContent = (sr < 10 ? sr.toFixed(1) : Math.round(sr)) + ' Hz';
+  $('#fft-df').textContent = (df < 1 ? df.toFixed(2) : df.toFixed(1)) + ' Hz';
+  $('#fft-nyq').textContent = '0 – ' + fMax + ' Hz';
+  $('#fft-note').textContent = sr < 25
+    ? 'Sample rate too low for a useful spectrum — stream VibX / VibY / VibZ at ≥ 50 Hz.'
+    : 'y-axis 0 – ' + yMax.toFixed(2) + ' m/s²';
+}
+
+/* synthesise a 3-axis vibration block: near-silent while healthy, growing
+   strongly as the machine wears (matches the reported reading severity) */
+function simVibBlock(mag) {
+  const n = fftState.N;
+  const sr = FFT_SR;
+  const sev = clamp(mag / 2.0, 0, 1.25);
+  const t0 = state.sim.fftT;
+  state.sim.fftT = t0 + n / sr;
+
+  const shaft = 12;    // Hz  ≈ 720 rpm
+  const bearing = 47;  // Hz  outer-race fault tone
+
+  /* spectral amplitudes in m/s² — tiny when healthy, large at failure */
+  const a1 = 0.012 + 0.30 * sev * sev;           // 1× shaft
+  const a2 = 0.004 + 0.16 * sev * sev;           // 2× harmonic
+  const aB = 0.002 + 0.34 * Math.pow(sev, 3);    // bearing fault tone
+  const nz = 0.004 + 0.020 * sev;                // broadband floor
+
+  const w = {
+    x: { k1: 1.00, k2: 1.00, kb: 0.80, ph: 0.4 },
+    y: { k1: 0.62, k2: 0.80, kb: 1.00, ph: 1.1 },
+    z: { k1: 0.40, k2: 0.55, kb: 1.30, ph: 2.3 }
+  };
+
+  const build = (c) => {
+    const arr = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i / sr;
+      arr[i] =
+        c.k1 * a1 * Math.sin(2 * Math.PI * shaft * t + c.ph) +
+        c.k2 * a2 * Math.sin(2 * Math.PI * 2 * shaft * t + c.ph * 1.7) +
+        c.kb * aB * Math.sin(2 * Math.PI * bearing * t + c.ph * 0.6) +
+        nz * (Math.random() - 0.5) * 2;
+    }
+    return arr;
+  };
+
+  pushVibBlock(build(w.x), build(w.y), build(w.z));
+}
+
+/* --------------------------- 12. Serial parser --------------------------- */
+/* Expected ESP32 frame (4 lines, any order):
+     Vibration : 1.24 m/s^2
+     Temp      : 28.50 °C
+     Fluid ADC : 1420
+     Status    : [NOMINAL]
+   Optional high-rate 3-axis block for the FFT (≥ 50 Hz):
+     VibX : 0.412
+     VibY : 0.218
+     VibZ : 0.089                                                  */
+function parseNumber(text) {
+  const m = String(text).match(/-?\d+(?:[.,]\d+)?/);
+  if (!m) return null;
+  const n = parseFloat(m[0].replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+function isValidNumber(v, min, max) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+}
+
+function handleLine(line) {
+  const raw = String(line).trim();
+  if (!raw) return;
+
+  const lower = raw.toLowerCase().replace(/\s+/g, ' ');
+
+  /* ignore boot noise / log prefixes */
+  if (/^(ets |rst:|configsip|load:|entry |[\[\(]?boot|wifi|i \(|w \(|e \(|d \(|\$)/.test(lower)) return;
+
+  /* --- per-axis vibration samples: VibX / VibY / VibZ  (or X: / Y: / Z:) --- */
+  const axisMatch = lower.match(/^(?:vib(?:ration)?|acc(?:el)?)\s*[:\-]?\s*([xyz])\b/)
+                 || lower.match(/^([xyz])\s*(?:axis|vib|acc)?\s*[:=]\s*-?\d/);
+  if (axisMatch) {
+    const ax = axisMatch[1];
+    state.frame['v' + ax] = parseNumber(raw);
+
+    if (state.frame.vx !== undefined && state.frame.vy !== undefined && state.frame.vz !== undefined) {
+      const x = state.frame.vx, y = state.frame.vy, z = state.frame.vz;
+      state.frame.vx = state.frame.vy = state.frame.vz = undefined;
+
+      if (isValidNumber(x, -80, 80) && isValidNumber(y, -80, 80) && isValidNumber(z, -80, 80)) {
+        noteSampleTiming();
+        pushVibBlock([x], [y], [z]);
+        state.frame.axisMag = Math.sqrt(x * x + y * y + z * z);
+      }
+    }
+    return;
+  }
+
+  if (/^vib/.test(lower)) {
+    if (state.frame.vibration !== undefined) finalizeFrame();
+    state.frame.vibration = parseNumber(raw);
+    return;
+  }
+  if (/^temp/.test(lower)) {
+    if (state.frame.temp !== undefined) finalizeFrame();
+    state.frame.temp = parseNumber(raw);
+    return;
+  }
+  if (/^(fluid|adc|photo|refle)/.test(lower)) {
+    if (state.frame.fluid !== undefined) finalizeFrame();
+    state.frame.fluid = parseNumber(raw);
+    return;
+  }
+  if (/^status/.test(lower)) {
+    state.frame.deviceStatus = raw
+      .replace(/^status\s*:?\s*/i, '')
+      .replace(/[\[\]]/g, '')
+      .trim();
+    finalizeFrame();
+    return;
+  }
+}
+
+function finalizeFrame() {
+  const f = state.frame;
+  state.frame = {};
+
+  const hasAny = f.vibration !== undefined || f.temp !== undefined || f.fluid !== undefined || f.axisMag !== undefined;
+  const hasStatus = typeof f.deviceStatus === 'string' && f.deviceStatus.length > 0;
+  if (!hasAny && !hasStatus) return;
+
+  const hadAxes = typeof f.axisMag === 'number' && Number.isFinite(f.axisMag);
+
+  let vibration = isValidNumber(f.vibration, 0, 50) ? f.vibration : null;
+  /* axis-only frame → the vector magnitude becomes the vibration channel */
+  if (vibration === null && hadAxes) vibration = Number(f.axisMag.toFixed(4));
+
+  const reading = {
+    t: new Date(),
+    vibration: vibration,
+    temp: isValidNumber(f.temp, -55, 125) ? f.temp : null,
+    fluid: isValidNumber(f.fluid, 0, 4095) ? f.fluid : null,
+    deviceStatus: f.deviceStatus || null
+  };
+
+  /* scalar-only frame delivered fast → feed the FFT with an equal 3-axis split */
+  if (!hadAxes && vibration !== null) {
+    const nowMs = performance.now();
+    const fast = !fftState.lastScalarAt || (nowMs - fftState.lastScalarAt) < 120;
+    fftState.lastScalarAt = nowMs;
+    if (fast) {
+      const comp = vibration / Math.sqrt(3);
+      noteSampleTiming();
+      pushVibBlock([comp], [comp], [comp]);
+    }
+  }
+
+  const deviceSaysFault = /fault|error|fail|invalid|disconn/i.test(reading.deviceStatus || '');
+  reading.fault = deviceSaysFault ||
+    reading.vibration === null ||
+    reading.temp === null ||
+    reading.fluid === null;
+
+  if (reading.vibration === null && reading.temp === null && reading.fluid === null && !deviceSaysFault) {
+    return;
+  }
+
+  applyReading(reading);
+}
+
+/* ------------------------------ 13. Web Serial --------------------------- */
+async function connectSerial() {
+  if (!('serial' in navigator)) {
+    showToast('Web Serial is not available — use Chrome or Edge on a desktop computer.');
+    return;
+  }
+
+  try {
+    const port = await navigator.serial.requestPort();
+    const baud = parseInt($('#baud').value, 10) || 115200;
+
+    await port.open({ baudRate: baud, dataBits: 8, stopBits: 1, parity: 'none' });
+
+    state.serial.port = port;
+    state.serial.connected = true;
+
+    stopSimulation(true);
+    setConnection('serial');
+    pushEvent('sys', 'Serial connected', 'Streaming at ' + baud + ' baud, waiting for ESP32 frames.');
+    showToast('Connected on ' + baud + ' baud — waiting for ESP32 data…');
+
+    readLoop(port);
+  } catch (err) {
+    if (err && (err.name === 'NotFoundError' || err.name === 'AbortError')) return;
+    setConnection('idle');
+    showToast('Could not open the port: ' + (err && err.message ? err.message : String(err)));
+  }
+}
+
+async function readLoop(port) {
+  const decoder = new TextDecoderStream();
+  const pipePromise = port.readable.pipeTo(decoder.writable).catch(() => {});
+  const reader = decoder.readable.getReader();
+  state.serial.reader = reader;
+
+  let buffer = '';
+
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+
+      buffer += chunk.value;
+
+      let nl;
+      while ((nl = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, nl).replace(/\r/g, '');
+        buffer = buffer.slice(nl + 1);
+        handleLine(line);
+      }
+
+      if (buffer.length > 4096) buffer = '';
+    }
+  } catch (err) {
+    /* read errors on disconnect are expected */
+  } finally {
+    try { reader.releaseLock(); } catch (_) {}
+    await pipePromise;
+    state.serial.reader = null;
+
+    if (state.serial.connected) {
+      state.serial.connected = false;
+      setConnection('idle');
+      pushEvent('sys', 'Serial disconnected', 'The device stream ended.');
+      showToast('Serial connection closed.');
+    }
+  }
+}
+
+async function disconnectSerial() {
+  state.serial.connected = false;
+  setConnection('idle');
+
+  try { if (state.serial.reader) await state.serial.reader.cancel(); } catch (_) {}
+  try { if (state.serial.port) await state.serial.port.close(); } catch (_) {}
+  state.serial.port = null;
+  state.serial.reader = null;
+
+  pushEvent('sys', 'Serial disconnected', 'User closed the port.');
+}
+
+/* ------------------------------ 14. Simulation --------------------------- */
+/* 60 s demo cycle driven by the NEW thresholds & the INVERTED fluid channel:
+   0–16 s  healthy          · vibration ≈ 0.42   temp ≈ 34   fluid ≈ 2850
+   16–30 s wear builds      · vibration → 1.45   temp → 63   fluid → 1150
+   30–42 s critical         · vibration → 2.05   temp → 84   fluid → 160
+   42–48 s sensor fault     · no valid readings
+   48–60 s recovery         · back to healthy                                    */
+const SIM_CYCLE = 60;
+
+function simulateReading(elapsed) {
+  const p = elapsed % SIM_CYCLE;
+  const noise = (s) => (Math.random() - 0.5) * 2 * s;
+
+  let vibration, temp, fluid;
+  let deviceStatus = 'NOMINAL';
+  let fault = false;
+
+  if (p < 16) {
+    vibration = 0.42 + noise(0.08);
+    temp = 34 + noise(0.8);
+    fluid = 2850 + noise(60);
+  } else if (p < 30) {
+    const k = (p - 16) / 14;
+    vibration = 0.50 + k * 0.95 + noise(0.06);
+    temp = 35 + k * 28 + noise(0.9);
+    fluid = 2800 - k * 1650 + noise(50);
+  } else if (p < 42) {
+    const k = Math.min(1, (p - 30) / 5);
+    vibration = 1.55 + k * 0.50 + noise(0.10);
+    temp = 66 + k * 18 + noise(1.2);
+    fluid = 780 - k * 620 + noise(40);
+  } else if (p < 48) {
+    vibration = null;
+    temp = null;
+    fluid = null;
+    deviceStatus = 'SENSOR_FAULT';
+    fault = true;
+  } else {
+    const k = Math.min(1, (p - 48) / 6);
+    vibration = 1.30 - k * 0.85 + noise(0.07);
+    temp = 66 - k * 28 + noise(0.8);
+    fluid = 700 + k * 1900 + noise(60);
+  }
+
+  return {
+    t: new Date(),
+    vibration: vibration === null ? null : Math.max(0, Number(vibration.toFixed(2))),
+    temp: temp === null ? null : Number(temp.toFixed(2)),
+    fluid: fluid === null ? null : clamp(Math.round(fluid), 0, 4095),
+    deviceStatus: deviceStatus,
+    fault: fault
+  };
+}
+
+function startSimulation() {
+  if (state.sim.timer) { stopSimulation(); return; }
+
+  if (state.serial.connected) {
+    showToast('Disconnect the serial device before starting the simulation.');
+    return;
+  }
+
+  state.sim.startedAt = Date.now();
+  state.sim.fftT = 0;
+  fftState.sr = FFT_SR;
+  clearFftBuffers();
+
+  setConnection('sim');
+  pushEvent('sys', 'Simulation started', '60 s cycle: healthy → wear → critical → fault → recovery.');
+
+  const tick = () => {
+    const elapsed = (Date.now() - state.sim.startedAt) / 1000;
+    const reading = simulateReading(elapsed);
+
+    /* 3-axis vibration block at 200 Hz that matches the reported severity */
+    if (reading.vibration === null) clearFftBuffers();
+    else simVibBlock(reading.vibration);
+
+    applyReading(reading);
+  };
+
+  tick();
+  state.sim.timer = setInterval(tick, 1000);
+  showToast('Demo simulation running — 60 s cycle across all states.');
+}
+
+function stopSimulation(silent) {
+  if (state.sim.timer) clearInterval(state.sim.timer);
+  state.sim.timer = null;
+  state.sim.startedAt = 0;
+
+  if (state.source === 'sim') setConnection('idle');
+  if (!silent) {
+    pushEvent('sys', 'Simulation stopped', 'Demo data stopped.');
+    showToast('Simulation stopped.');
+  }
+}
+
+/* ---------------------------- 15. Connection UI -------------------------- */
+function setConnection(kind) {
+  state.source = kind;
+
+  const chip = $('#conn-chip');
+  const dot = $('#conn-dot');
+  const text = $('#conn-text');
+  const btnConnect = $('#btn-connect');
+  const btnConnectLabel = $('#btn-connect-label');
+  const btnSim = $('#btn-sim');
+  const btnSimLabel = $('#btn-sim-label');
+
+  chip.className = 'chip';
+  dot.className = 'dot';
+  btnConnect.className = 'btn btn-solid';
+  btnSim.className = 'btn btn-ghost';
+  btnSim.disabled = false;
+  btnSimLabel.textContent = 'Demo simulation';
+
+  if (kind === 'serial') {
+    chip.className = 'chip chip-live';
+    dot.className = 'dot live';
+    text.textContent = 'Serial connected';
+    btnConnect.className = 'btn btn-danger';
+    btnConnectLabel.textContent = 'Disconnect';
+    btnSim.disabled = true;
+  } else if (kind === 'sim') {
+    chip.className = 'chip chip-sim';
+    dot.className = 'dot live';
+    text.textContent = 'Simulation';
+    btnSim.className = 'btn btn-sim-on';
+    btnSimLabel.textContent = 'Stop simulation';
+  } else {
+    text.textContent = 'Disconnected';
+    btnConnectLabel.textContent = 'Connect device';
+  }
+}
+
+/* ------------------------------ 16. Timers ------------------------------- */
+setInterval(() => {
+  /* uptime */
+  if (state.startedAt) {
+    const s = Math.floor((Date.now() - state.startedAt) / 1000);
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    $('#stat-uptime').textContent = mm + ':' + ss;
+  }
+
+  /* sample rate */
+  if (state.stamps.length > 1) {
+    const span = (state.stamps[state.stamps.length - 1] - state.stamps[0]) / 1000;
+    if (span > 0) {
+      $('#stat-rate').textContent = ((state.stamps.length - 1) / span).toFixed(1) + ' Hz';
+    }
+  }
+
+  /* watchdog — no telemetry for STALE_MS */
+  if (state.source === 'idle' || !state.lastAt) return;
+
+  const age = Date.now() - state.lastAt;
+  if (age > STALE_MS && !state.staleShown) {
+    state.staleShown = true;
+    state.status = 'FAULT';
+    updateStatus({
+      status: 'FAULT',
+      levels: state.levels,
+      t: new Date()
+    });
+    pushEvent('fault', 'Telemetry lost',
+      'No data for ' + Math.round(age / 1000) + ' s — check the ESP32 connection or baud rate.');
+    showToast('No data from the device — status set to sensor fault.');
+  }
+}, 1000);
+
+/* ------------------------------- 17. Init -------------------------------- */
+/* FFT view controls: frequency window + amplitude (m/s²) scale */
+function buildFftControls() {
+  const legend = document.querySelector('.fft-legend');
+  if (!legend || legend.querySelector('#fft-fmax')) return;
+
+  const mk = (id, label, opts) => {
+    const wrap = document.createElement('label');
+    wrap.className = 'fft-ctl';
+    wrap.innerHTML = '<span>' + label + '</span><select id="' + id + '" class="select select-sm"></select>';
+    const sel = wrap.querySelector('select');
+    opts.forEach((o) => {
+      const op = document.createElement('option');
+      op.value = String(o.v);
+      op.textContent = o.t;
+      if (o.sel !== undefined && o.v === o.sel) op.selected = true;
+      sel.appendChild(op);
+    });
+    legend.appendChild(wrap);
+    return sel;
+  };
+
+  const fsel = mk('fft-fmax', 'Freq', [
+    { v: 30,  t: '0–30 Hz' },
+    { v: 60,  t: '0–60 Hz', sel: fftState.fMax },
+    { v: 100, t: '0–100 Hz' }
+  ]);
+
+  const asel = mk('fft-amp', 'Amp', [
+    { v: 0.10, t: '0.10 low' },
+    { v: 0.25, t: '0.25' },
+    { v: 0.50, t: '0.50 m/s²', sel: fftState.ampMax },
+    { v: 1.00, t: '1.00 m/s²' },
+    { v: 0,    t: 'auto' }
+  ]);
+
+  fsel.addEventListener('change', (e) => {
+    fftState.fMax = parseFloat(e.target.value) || 60;
+    fftState.dirty = true;
+    renderFft();
+  });
+
+  asel.addEventListener('change', (e) => {
+    fftState.ampMax = parseFloat(e.target.value) || 0;
+    fftState.dirty = true;
+    renderFft();
+  });
+}
+
+function init() {
+  buildSensorCards();
+  buildChartCards();
+  initCharts();
+  initFftChart();
+  renderEventsEmpty();
+  renderLogEmpty();
+  buildFftControls();
+  renderFft();
+
+  $('#fft-size').addEventListener('change', (e) => {
+    fftState.N = parseInt(e.target.value, 10) || 256;
+    clearFftBuffers();
+  });
+
+  setInterval(() => {
+    if (fftState.dirty) { fftState.dirty = false; renderFft(); }
+  }, 400);
+
+  const arc = $('#gauge-arc');
+  const C = 2 * Math.PI * arc.r.baseVal.value;
+  arc.style.strokeDasharray = C;
+  arc.style.strokeDashoffset = C;
+
+  setConnection('idle');
+  updateStatus({ status: 'IDLE', levels: { vibration: 'idle', temp: 'idle', fluid: 'idle' } });
+
+  $('#btn-connect').addEventListener('click', () => {
+    if (state.serial.connected) disconnectSerial(); else connectSerial();
+  });
+
+  $('#btn-sim').addEventListener('click', () => {
+    if (state.sim.timer) stopSimulation(); else startSimulation();
+  });
+
+  $('#btn-csv').addEventListener('click', downloadCsv);
+  $('#btn-clear').addEventListener('click', clearSession);
+  $('#btn-clear-events').addEventListener('click', clearEvents);
+
+  /* keyboard: S toggles the demo simulation */
+  document.addEventListener('keydown', (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.key === 's' || e.key === 'S') {
+      if (state.sim.timer) stopSimulation(); else startSimulation();
+    }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (state.readings.length > 0) { e.preventDefault(); e.returnValue = ''; }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
